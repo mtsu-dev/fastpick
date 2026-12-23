@@ -491,7 +491,11 @@ fn resolve_prompts(cfg: &config::Config, args: &Args) -> Result<Vec<PathBuf>> {
     let mut out = Vec::new();
     for name in &args.md {
         let direct = paths::expand(name);
-        if direct.is_file() {
+        // A bare name belongs to the configured prompts folder, not the working directory.
+        if name.contains(['/', '\\']) || direct.is_absolute() || direct.components().count() > 1 {
+            if !direct.is_file() {
+                anyhow::bail!("--md: no file `{}`", direct.display());
+            }
             out.push(direct);
             continue;
         }
