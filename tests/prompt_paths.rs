@@ -55,7 +55,6 @@ id = "test-model"
         Command::new(env!("CARGO_BIN_EXE_fastpick"))
             .current_dir(&self.cwd)
             .env("XDG_CONFIG_HOME", self.root.join("xdg"))
-            .env("APPDATA", self.root.join("appdata"))
             .arg("--config")
             .arg(self.root.join("config.toml"))
             .args([
@@ -106,7 +105,9 @@ fn bare_name_missing_from_prompt_folder_is_an_error() {
     let f = Fixture::new();
     let output = f.run("notes.md");
     assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("notes.md"));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("notes.md"));
+    assert!(stderr.contains("./notes.md"), "{stderr}");
 }
 
 #[test]
@@ -117,4 +118,37 @@ fn explicit_relative_name_uses_working_directory() {
         f.resolved_prompt("./notes.md").canonicalize().unwrap(),
         f.cwd.join("notes.md").canonicalize().unwrap()
     );
+}
+
+#[test]
+fn absent_bare_name_does_not_suggest_a_missing_working_directory_file() {
+    let f = Fixture::new();
+    let output = f.run("missing.md");
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("missing.md"));
+    assert!(!stderr.contains("./missing.md"), "{stderr}");
+}
+
+// XDG_CONFIG_HOME isolates the state on Linux and macOS. Windows uses the
+// system's roaming application data folder, so do not write a fixture there.
+#[cfg(not(windows))]
+#[test]
+fn dry_run_does_not_create_selection_state() {
+    let f = Fixture::new();
+    let state = f.root.join("xdg/fastpick/state.toml");
+    assert!(f.run("./notes.md").status.success());
+    assert!(!state.exists(), "dry-run created selection state");
+}
+
+#[cfg(not(windows))]
+#[test]
+fn dry_run_does_not_overwrite_selection_state() {
+    let f = Fixture::new();
+    let state = f.root.join("xdg/fastpick/state.toml");
+    fs::create_dir_all(state.parent().unwrap()).unwrap();
+    let previous = "last_harness = \"previous-harness\"\nlast_provider = \"previous-provider\"\nlast_model = \"previous-model\"\n";
+    fs::write(&state, previous).unwrap();
+    assert!(f.run("./notes.md").status.success());
+    assert_eq!(fs::read_to_string(&state).unwrap(), previous);
 }
