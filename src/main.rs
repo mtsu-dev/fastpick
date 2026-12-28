@@ -412,7 +412,6 @@ fn real_main() -> Result<i32> {
     let binding = provider.keys[picked.key]
         .binding(&harness.id)
         .context("the chosen key has no binding for the chosen harness")?;
-    state::save(&harness.id, &provider.id, &picked.model.id);
 
     let prompts = if args.md.is_empty() && !args.no_md {
         // Said here rather than only in the panel: every screen can be answered on the
@@ -451,6 +450,9 @@ fn real_main() -> Result<i32> {
         }
         return Ok(0);
     }
+
+    // A dry run only describes a launch; it must not change the last selection.
+    state::save(&harness.id, &provider.id, &picked.model.id);
 
     println!(
         "{} · {} · {}{}{}",
@@ -491,7 +493,11 @@ fn resolve_prompts(cfg: &config::Config, args: &Args) -> Result<Vec<PathBuf>> {
     let mut out = Vec::new();
     for name in &args.md {
         let direct = paths::expand(name);
-        if direct.is_file() {
+        // A bare name belongs to the configured prompts folder, not the working directory.
+        if name.contains(['/', '\\']) || direct.is_absolute() || direct.components().count() > 1 {
+            if !direct.is_file() {
+                anyhow::bail!("--md: no file `{}`", direct.display());
+            }
             out.push(direct);
             continue;
         }
@@ -506,6 +512,9 @@ fn resolve_prompts(cfg: &config::Config, args: &Args) -> Result<Vec<PathBuf>> {
                 let where_ = dir
                     .map(|d| d.display().to_string())
                     .unwrap_or_else(|| "no prompts folder configured".into());
+                if direct.is_file() {
+                    anyhow::bail!("--md: no file `{with_ext}` in {where_}; use `./{name}` for the file in the working directory");
+                }
                 anyhow::bail!("--md: no file `{with_ext}` in {where_}, and `{name}` is not a path");
             }
         }
